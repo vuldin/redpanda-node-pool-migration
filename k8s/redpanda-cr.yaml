@@ -1,0 +1,45 @@
+apiVersion: cluster.redpanda.com/v1alpha2
+kind: Redpanda
+metadata:
+  name: redpanda
+  namespace: redpanda
+spec:
+  chartRef: {}
+  clusterSpec:
+    image:
+      repository: redpandadata/redpanda
+      tag: v26.1.2
+    statefulset:
+      replicas: 3
+      updateStrategy:
+        type: RollingUpdate
+      budget:
+        maxUnavailable: 1
+      podTemplate:
+        spec:
+          nodeSelector:
+            nodetype: redpanda-pool1
+          tolerations:
+            - key: redpanda-pool1
+              operator: Equal
+              value: "true"
+              effect: NoSchedule
+    resources:
+      cpu:
+        cores: 1
+      memory:
+        container:
+          max: 2Gi
+    storage:
+      persistentVolume:
+        enabled: true
+        size: 5Gi
+        storageClass: premium-rwo
+    config:
+      cluster:
+        developer_mode: true
+        default_topic_replications: 3
+    console:
+      enabled: false
+    external:
+      enabled: false

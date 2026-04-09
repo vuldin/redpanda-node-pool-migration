@@ -1,0 +1,4 @@
+image:
+  tag: v26.1.2
+crds:
+  enabled: true
