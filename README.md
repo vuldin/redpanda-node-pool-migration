@@ -39,15 +39,15 @@ Each `NodePool` CR references a Redpanda cluster and controls a separate Statefu
 > **CRITICAL: Never scale down the old pool before the new pool is fully stable.** If you remove old brokers before new ones are ready and data has replicated, you will lose data or wipe your cluster. Always verify cluster health and that all new brokers are ready before proceeding.
 
 ```
-Phase 1: Initial               Phase 2: Expanded              Phase 3: Migrated
+Phase 1: Initial          Phase 2: Expanded         Phase 3: Migrated
 
-Pool 1 (K8s v1.31)             Pool 1          Pool 2         Pool 2 (K8s v1.32)
-┌─────────────────┐            ┌──────┐  ┌──────────────┐     ┌─────────────────┐
-│ broker 0        │            │ br 0 │  │ br 3         │     │ broker 3        │
-│ broker 1        │   ──────>  │ br 1 │  │ br 4         │ ──> │ broker 4        │
-│ broker 2        │            │ br 2 │  │ br 5         │     │ broker 5        │
-└─────────────────┘            └──────┘  └──────────────┘     └─────────────────┘
-3 brokers                      6 brokers (temporary)           3 brokers
+Pool 1 (K8s v1.31)        Pool 1       Pool 2       Pool 2 (K8s v1.32)
+┌─────────────────┐       ┌───────┐  ┌────────┐     ┌─────────────────┐
+│ broker 0        │       │ br 0  │  │ br 3   │     │ broker 3        │
+│ broker 1        │  ──>  │ br 1  │  │ br 4   │ ──> │ broker 4        │
+│ broker 2        │       │ br 2  │  │ br 5   │     │ broker 5        │
+└─────────────────┘       └───────┘  └────────┘     └─────────────────┘
+3 brokers                 6 brokers (temporary)     3 brokers
 ```
 
 ## Prerequisites
