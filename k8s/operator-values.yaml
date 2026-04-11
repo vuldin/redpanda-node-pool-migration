@@ -2,3 +2,6 @@ image:
   tag: v26.1.2
 crds:
   enabled: true
+  experimental: true
+additionalCmdFlags:
+  - "--enable-v2-nodepools"

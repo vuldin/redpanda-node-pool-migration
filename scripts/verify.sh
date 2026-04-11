@@ -18,6 +18,10 @@ echo "=== Cluster Info ==="
 rpk_exec cluster info
 echo ""
 
+echo "=== NodePool Status ==="
+kubectl get nodepools -n "$NAMESPACE"
+echo ""
+
 echo "=== Pod Placement ==="
 kubectl get pods -n "$NAMESPACE" -l app.kubernetes.io/name=redpanda -o wide
 echo ""

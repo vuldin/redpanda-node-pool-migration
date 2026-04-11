@@ -1,0 +1,18 @@
+apiVersion: cluster.redpanda.com/v1alpha2
+kind: NodePool
+metadata:
+  name: pool2
+  namespace: redpanda
+spec:
+  clusterRef:
+    name: redpanda
+  replicas: 3
+  podTemplate:
+    spec:
+      nodeSelector:
+        nodetype: redpanda-pool2
+      tolerations:
+        - key: redpanda-pool2
+          operator: Equal
+          value: "true"
+          effect: NoSchedule

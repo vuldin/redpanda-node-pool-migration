@@ -3,6 +3,7 @@ set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PROJECT_DIR="$(dirname "$SCRIPT_DIR")"
+NAMESPACE="redpanda"
 
 echo "=== Step 1: Provision GKE cluster ==="
 cd "$PROJECT_DIR/terraform"
@@ -28,49 +29,66 @@ kubectl wait --for=condition=Available deployment/cert-manager-webhook -n cert-m
 kubectl wait --for=condition=Available deployment/cert-manager-cainjector -n cert-manager --timeout=300s
 
 echo ""
-echo "=== Step 4: Install Redpanda operator ==="
+echo "=== Step 4: Install Redpanda operator (with NodePool support) ==="
 helm repo add redpanda https://charts.redpanda.com 2>/dev/null || true
 helm repo update redpanda
-kubectl create namespace redpanda --dry-run=client -o yaml | kubectl apply -f -
+kubectl create namespace "$NAMESPACE" --dry-run=client -o yaml | kubectl apply -f -
 helm install redpanda-operator redpanda/operator \
   --version 26.1.2 \
-  --namespace redpanda \
+  --namespace "$NAMESPACE" \
   --values "$PROJECT_DIR/k8s/operator-values.yaml" \
   --wait --timeout 5m
 
 echo ""
-echo "=== Step 5: Deploy Redpanda on pool 1 ==="
+echo "=== Step 5: Deploy Redpanda cluster ==="
 kubectl apply -f "$PROJECT_DIR/k8s/redpanda-cr.yaml"
-
-echo "Waiting for pods to be created..."
-until kubectl get pod redpanda-0 -n redpanda &>/dev/null; do
-  sleep 5
-  echo "  Waiting for operator to create pods..."
-done
-
-echo "Waiting for pods to be ready..."
-kubectl wait --for=condition=Ready pod/redpanda-0 -n redpanda --timeout=600s
-kubectl wait --for=condition=Ready pod/redpanda-1 -n redpanda --timeout=600s
-kubectl wait --for=condition=Ready pod/redpanda-2 -n redpanda --timeout=600s
+sleep 5
 
 echo ""
-echo "=== Step 6: Create test data ==="
-kubectl exec redpanda-0 -n redpanda -c redpanda -- rpk topic create test-topic -p 6 -r 3
+echo "=== Step 6: Deploy pool1 NodePool (3 brokers on pool 1) ==="
+kubectl apply -f "$PROJECT_DIR/k8s/nodepool-pool1.yaml"
+
+echo "Waiting for NodePool to be bound..."
+until kubectl get nodepool pool1 -n "$NAMESPACE" -o jsonpath='{.status.conditions[?(@.type=="Bound")].status}' 2>/dev/null | grep -q "True"; do
+  sleep 5
+  echo "  Waiting for pool1 to bind to cluster..."
+done
+
+echo "Waiting for pods to be created..."
+until kubectl get pods -n "$NAMESPACE" -l app.kubernetes.io/name=redpanda 2>/dev/null | grep -c "Running" | grep -q "3"; do
+  sleep 10
+  echo "  Waiting for 3 running pods..."
+  kubectl get pods -n "$NAMESPACE" -l app.kubernetes.io/name=redpanda 2>/dev/null || true
+done
+
+echo "Waiting for all pods to be ready..."
+kubectl wait --for=condition=Ready pods -l app.kubernetes.io/name=redpanda -n "$NAMESPACE" --timeout=600s
+
+echo ""
+echo "=== Step 7: Create test data ==="
+# Find a running pod
+rpk_pod=$(kubectl get pods -n "$NAMESPACE" -l app.kubernetes.io/name=redpanda \
+  --field-selector=status.phase=Running -o jsonpath='{.items[0].metadata.name}')
+kubectl exec "$rpk_pod" -n "$NAMESPACE" -c redpanda -- rpk topic create test-topic -p 6 -r 3
 echo "Producing test messages..."
 for i in $(seq 1 100); do
   echo "message-$i"
-done | kubectl exec -i redpanda-0 -n redpanda -c redpanda -- rpk topic produce test-topic
+done | kubectl exec -i "$rpk_pod" -n "$NAMESPACE" -c redpanda -- rpk topic produce test-topic
 
 echo ""
-echo "=== Step 7: Verify cluster health ==="
+echo "=== Step 8: Verify cluster health ==="
 echo "Waiting for cluster to be fully healthy..."
-until kubectl exec redpanda-0 -n redpanda -c redpanda -- rpk cluster health 2>/dev/null | grep -q "Healthy:.*true"; do
+until kubectl exec "$rpk_pod" -n "$NAMESPACE" -c redpanda -- rpk cluster health 2>/dev/null | grep -q "Healthy:.*true"; do
   sleep 5
 done
-kubectl exec redpanda-0 -n redpanda -c redpanda -- rpk cluster health
-kubectl exec redpanda-0 -n redpanda -c redpanda -- rpk cluster info
+kubectl exec "$rpk_pod" -n "$NAMESPACE" -c redpanda -- rpk cluster health
+kubectl exec "$rpk_pod" -n "$NAMESPACE" -c redpanda -- rpk cluster info
+
+echo ""
+echo "=== Step 9: Verify NodePool status ==="
+kubectl get nodepools -n "$NAMESPACE"
 
 echo ""
 echo "=== Setup complete ==="
-echo "Redpanda cluster running on pool 1 (K8s v1.31) with pd-ssd PVs and test data."
+echo "Redpanda cluster running on pool 1 (K8s v1.31) via NodePool CR."
 echo "Run scripts/migrate.sh to begin the node pool migration."
