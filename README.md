@@ -143,7 +143,9 @@ Ensure `maxUnavailable: 1` and all topics have RF >= 3.
 
 ### Step 2: Freeze the operator, then update the StatefulSet
 
-Freeze the operator **first**, then patch the StatefulSet directly. This order is critical — the Redpanda operator does not respect `OnDelete` update strategy and will immediately start rolling pods if it sees a template mismatch. By freezing first and patching the StatefulSet directly (bypassing the CR), we ensure no pods are disrupted until we explicitly drain them.
+Freeze the operator **first**, then patch the StatefulSet directly. This gives us explicit control over when each broker moves.
+
+The operator does internally use `OnDelete` and handles maintenance mode via pod lifecycle hooks (preStop enables maintenance mode, postStart disables it). However, when the operator detects a template mismatch, it will start deleting pods to trigger replacement — and in our testing, this resulted in leaderless partitions during the transition. By freezing the operator and driving the migration manually, we can verify cluster health between each broker move and ensure zero disruption.
 
 ```bash
 # Freeze operator reconciliation FIRST
@@ -172,7 +174,7 @@ The StatefulSet patch does three things:
 - **Pool 2 toleration**: Allows recreated pods to schedule on the tainted pool 2 nodes.
 - **`nodeSelector: redpanda-pool2`**: When a pod is recreated (after eviction), it lands on a pool 2 node.
 
-**Why we patch the StatefulSet directly instead of the CR:** The Redpanda operator does not honor `OnDelete` — when it reconciles a CR change, it actively rolls pods regardless of the update strategy. By freezing the operator and patching the StatefulSet directly, the Kubernetes StatefulSet controller manages pod lifecycle, which does respect `OnDelete`.
+**Why we patch the StatefulSet directly instead of the CR:** When the operator is unfrozen and sees a CR change, it will start rolling pods immediately — even though it uses `OnDelete` internally, it manages pod deletion itself rather than waiting for external eviction. By freezing the operator and patching the StatefulSet directly, we let the Kubernetes StatefulSet controller manage pod lifecycle, giving us full control over when each pod is evicted via `kubectl drain`.
 
 ### Step 3: Migrate brokers one at a time
 
